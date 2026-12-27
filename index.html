@@ -18,6 +18,9 @@ textarea{width:100%;height:160px;background:#f5f8fb;color:var(--text);font:12px 
 main{gap:4px;padding:4px}section{min-width:0}section .row{margin:3px 0;flex-wrap:nowrap;overflow-x:auto}section .row>*{flex-shrink:0}#seek{flex:1 1 100px}
 @media(min-width:900px){canvas{height:calc(100dvh - 165px);min-height:360px}main{grid-template-columns:minmax(0,1fr) 300px}aside{max-height:100dvh;overflow:auto}}
 main.wide{grid-template-columns:minmax(0,1fr)}main.wide aside{display:none}main.wide canvas{height:calc(100dvh - 165px);min-height:240px}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input:not([type=range]):not([type=checkbox]),textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+button,select,summary,label,input{touch-action:manipulation}canvas{-webkit-user-select:none;user-select:none}
 </style></head><body><main>
 <section>
 <div class="row" id="tools"><button id="panel">設定を隠す</button><button data-t="join">端点接続</button><button data-t="draw">描く</button><button data-t="edit">編集</button><button data-t="split">点を追加</button><button data-t="pan">移動</button><button data-t="rub">部分消しゴム</button><button data-t="erase">線消しゴム</button><button data-t="img">下絵</button>
