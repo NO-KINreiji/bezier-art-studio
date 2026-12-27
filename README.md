@@ -1,1 +1,0 @@
-# bezier-art-studio
