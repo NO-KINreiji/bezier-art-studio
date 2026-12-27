@@ -193,4 +193,130 @@ function draw(){
   if(a.m==='follow'||a.m==='fly'){const R=s.segs.map(arc);let m=(1-K(u,a.ease))*R.reduce((t,x)=>t+x.L,0);s.segs.forEach((c,i)=>{const q=Math.min(1,m/R[i].L);if(q>0)line(c,0,hf(q,R[i].u,R[i].v));m-=R[i].L});return}
   s.segs.forEach((c,i)=>{const e=Math.min(1,k-i);if(e>0)path(Array.from({length:33},(_,j)=>bez(c,e*j/32)),s.color,s.width)})});
  if((tool==='edit'||tool==='split')&&S[cur])S[cur].segs.forEach(c=>{path([c[0],c[1]],'#e8590c',1);path([c[2],c[3]],'#e8590c',1);
-  c.f
+  c.forEach((p,k)=>{const q=scr(p);g.fillStyle=k%3?'#e8590c':'#1766c2';g.beginPath();g.arc(...q,k%3?5:7,0,7);g.fill()})});
+ drawFrames();if(!dir)drawJoin();
+ $('play').textContent=dir>0?'一時停止':'再生';$('rev').textContent=dir<0?'一時停止':'逆再生';
+ $('time').textContent=T.toFixed(1)+' / '+total().toFixed(1)+'秒';$('seek').value=total()?T/total():1;
+}
+/* ---- 数式出力 ---- */
+const f=v=>v.toFixed(3),pt=p=>`\\left(${f(p[0])},${f(p[1])}\\right)`;
+function poly(c,i){const k=[-c[0][i]+3*c[1][i]-3*c[2][i]+c[3][i],3*c[0][i]-6*c[1][i]+3*c[2][i],3*(c[1][i]-c[0][i]),c[0][i]];const [w,x,y,z]=k.map(v=>v.toFixed(6));return `${w}t^{3}+${x}t^{2}+${y}t+${z}`.replace(/\+-/g,'-')}
+function latex(s){return s.segs.map((c,i)=>{
+ const body=$('form').value==='e'?`\\left(${poly(c,0)},${poly(c,1)}\\right)`:`(1-t)^{3}${pt(c[0])}+3(1-t)^{2}t${pt(c[1])}+3(1-t)t^{2}${pt(c[2])}+t^{3}${pt(c[3])}`;
+ if(!$('anim').checked)return body+'\\operatorname{for}0<t<1';
+ const n=A(s);if(n.m!=='draw')return flyTex(s,n,body,i);
+ const d=s.dur/s.segs.length,a=f(s.start+i*d);
+ return `${body}\\operatorname{for}0<t<\\min\\left(1,\\max\\left(0,\\frac{a-${a}}{${f(d)}}\\right)\\right)\\left\\{a>${a}\\right\\}`}).join('\n')}
+function flyTex(s,n,body,i){const a=f(s.start),U=`\\min\\left(1,\\max\\left(0,\\frac{a-${a}}{${f(s.dur)}}\\right)\\right)`,
+ q=n.ease==='lin'?`\\left(1-${U}\\right)`:n.ease==='in'?`\\left(1-\\left(${U}\\right)^{3}\\right)`:n.ease==='io'?`\\left(1-\\left(${U}\\right)^{2}\\left(3-2${U}\\right)\\right)`:`\\left(1-${U}\\right)^{3}`,
+ vis=`\\left\\{a>${a}\\right\\}`;
+ if(n.m==='all')return body+'\\operatorname{for}0<t<1';
+ if(n.m==='ref')return `${body}\\operatorname{for}-3${q}<t<1-3${q}${vis}`;
+ const R=s.segs.map(arc),all=R.reduce((t,x)=>t+x.L,0),before=R.slice(0,i).reduce((t,x)=>t+x.L,0),
+ p=`\\min\\left(1,\\max\\left(0,\\frac{\\left(1-${q}\\right)${f(all)}-${f(before)}}{${f(R[i].L)}}\\right)\\right)`;
+ return `${body}\\operatorname{for}0<t<h\\left(${p},${f(R[i].u)},${f(R[i].v)}\\right)${vis}`}
+const output=list=>($('anim').checked?`s_{1}=-10\na=${f(total())}\\cdot\\frac{s_{1}+10}{20}\nh\\left(p,u,v\\right)=3\\left(1-p\\right)^{2}pu+3\\left(1-p\\right)p^{2}v+p^{3}\n`:'')+list.map(latex).join('\n');
+function ui(){
+ compact();
+ $('sel').innerHTML=S.map((s,i)=>`<option value="${i}">線${i+1}</option>`).join('');$('sel').value=cur;
+ const s=S[cur];$('start').value=s?s.start:'';$('dur').value=s?s.dur:'';$('end').value=s?+(s.start+s.dur).toFixed(2):'';$('whole').value=+total().toFixed(2);
+ if(s){const n=A(s);$('am').value=n.m==='fly'?'follow':n.m;$('ease').value=n.ease}
+ T=total();dir=0;listUI();$('out').value=S.length?output(S):'';draw();
+}
+function copy(t){const ok=()=>$('msg').textContent='コピーしました',ng=()=>{$('out').value=t;$('out').select();$('msg').textContent='選択中の式を手動でコピーしてください'};navigator.clipboard?navigator.clipboard.writeText(t).then(ok,ng):ng()}
+/* ---- 操作 ---- */
+const P=new Map();let drag=null,pinch=null,tap=null,base=0;
+const pos=e=>{const b=cv.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]};
+cv.onpointerdown=e=>{
+ cv.setPointerCapture(e.pointerId);const p=pos(e);P.set(e.pointerId,p);
+ if(P.size===1){base=U.length;tap=null}
+ if(P.size>1){if(P.size===2){if(U.length>base){unpack(U.pop())}tap={t:e.timeStamp,at:new Map(P),ok:true};pinch=null}else if(tap)tap.ok=false;raw=null;drag=null;draw();return}
+ if(dir){drag={pan:p};return}
+ T=total();
+ if(tool==='draw')raw=[world(p)];
+ else if(tool==='pan')drag={pan:p};
+ else if(tool==='join')joinDown(p);
+ else if(tool==='img')imgDown(p);
+ else if(tool==='rub'){snap();drag={rb:p};rub(p,p)}
+ else if(tool==='erase'){snap();drag={er:1};erase(p)}
+ else if(S[cur]){const sg=S[cur].segs;
+  if(tool==='edit'){let best=22;pick=null;sg.forEach((c,i)=>c.forEach((q,k)=>{const d=len(sub(scr(q),p));if(d<best){best=d;pick={i,k}}}));if(pick){snap();drag={pt:1}}else pickStroke(p)}
+  else{let b=[22];sg.forEach((c,i)=>{for(let j=1;j<100;j++){const d=len(sub(scr(bez(c,j/100)),p));if(d<b[0])b=[d,i,j/100]}});if(b.length>1){snap();sg.splice(b[1],1,...split(sg[b[1]],b[2]));ui()}}
+ }
+ draw();
+};
+function pickStroke(p){let best=22;S.forEach((s,n)=>s.segs.forEach(c=>{for(let j=0;j<=50;j++){const d=len(sub(scr(bez(c,j/50)),p));if(d<best){best=d;cur=n}}}));ui()}
+function moveHandle(w){
+ const sg=S[cur].segs,{i,k}=pick,c=sg[i],mode=$('cont').value;
+ if(k===0||k===3){const n=k?i+1:i-1,o=sg[n],h=k?2:1,d=sub(w,c[k]);c[k]=w;c[h]=add(c[h],d);
+  if(o&&len(sub(o[k?0:3],sub(w,d)))<1e-6){o[k?0:3]=w;o[k?1:2]=add(o[k?1:2],d)}return}
+ c[k]=w;const j=k===1?0:3,o=sg[k===1?i-1:i+1],oj=k===1?3:0,ok=k===1?2:1;
+ if(mode!=='g0'&&o&&len(sub(o[oj],c[j]))<1e-6){const v=sub(c[j],w);o[ok]=add(c[j],mode==='c1'?v:mul(unit(v),len(sub(o[ok],c[j]))))}
+}
+cv.onpointermove=e=>{
+ if(tool==='join'&&!P.size){const n=near(pos(e));hov=n||null;draw()}
+ if(!P.has(e.pointerId))return;const p=pos(e);P.set(e.pointerId,p);
+ if(tap&&tap.at.has(e.pointerId)&&len(sub(p,tap.at.get(e.pointerId)))>14)tap.ok=false;
+ if(P.size>1){if(tap&&tap.ok&&e.timeStamp-tap.t<300)return;const [a,b]=[...P.values()],m=mul(add(a,b),.5),d=len(sub(a,b));const t=Math.atan2(b[1]-a[1],b[0]-a[0]);let va=view.a;if(pinch){const dt=Math.atan2(Math.sin(t-pinch.t),Math.cos(t-pinch.t));va=pinch.va-dt;const st=$('asnap').value*Math.PI/180;move(pinch.m,m,d/(pinch.d||d),st?Math.round(va/st)*st:va)}pinch={m,d,t,va}}
+ else if(raw){const w=world(p);if(len(sub(w,raw[raw.length-1]))*view.s>2)raw.push(w)}
+ else if(drag&&drag.pan){view.x+=p[0]-drag.pan[0];view.y+=p[1]-drag.pan[1];drag.pan=p}
+ else if(drag&&drag.pt){moveHandle(world(p));syncFrom(S[cur])}
+ else if(drag&&(drag.mv||drag.o))imgMove(world(p));
+ else if(drag&&drag.er)erase(p);
+ else if(drag&&drag.rb){rub(drag.rb,p);drag.rb=p}
+ draw();if(drag&&drag.rb){g.strokeStyle='#e8590c';g.lineWidth=1.5;g.beginPath();g.arc(...p,+$('rsize').value,0,7);g.stroke()}
+ if(raw)path(raw,$('color').value,+$('width').value);
+};
+cv.onpointerup=cv.onpointercancel=e=>{
+ P.delete(e.pointerId);if(P.size<2)pinch=null;
+ if(raw&&raw.length>2&&e.type==='pointerup'){const s={raw,color:$('color').value,width:+$('width').value,segs:[],start:total(),dur:1,anim:read()};if(convert(s)){snap();S.push(s);cur=S.length-1}}
+ raw=null;drag=null;
+ if(dir){tap=null;return}
+ if(tap&&!P.size){const undo=tap.ok&&e.type==='pointerup'&&e.timeStamp-tap.t<300;tap=null;if(undo)return hist(U,R)}
+ ui();
+};
+cv.onwheel=e=>{e.preventDefault();const q=pos(e);move(q,q,e.deltaY<0?1.1:.9,view.a);draw()};
+function setTool(t){tool=t;document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));draw()}
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>setTool(b.dataset.t));
+$('undo').onclick=()=>hist(U,R);$('redo').onclick=()=>hist(R,U);
+$('sel').onchange=e=>{cur=+e.target.value;pick=null;ui()};
+for(const k of ['start','dur'])$(k).onchange=e=>{if(!S[cur])return;snap();S[cur][k]=Math.max(k==='dur'?.1:0,+e.target.value||0);ui()};
+for(const k of ['color','width'])$(k).onchange=e=>{if(tool!=='draw'&&S[cur]){snap();S[cur][k]=k==='width'?+e.target.value:e.target.value;ui()}};
+$('refit').onclick=()=>{if(!S[cur])return;snap();const s=S[cur];convert(s);ends().filter(x=>x.s===s&&x.g).forEach(x=>{const o=ends().find(y=>y.g===x.g&&y.s!==s);if(o)setEnd(s,x.e,o.p)});pick=null;ui()};
+$('del').onclick=()=>{if(!S[cur])return;snap();S.splice(cur,1);cur=S.length-1;pick=null;ui()};
+$('clear').onclick=()=>{snap();S=[];cur=-1;pick=null;ui()};
+$('delpt').onclick=()=>{if(!S[cur]||!pick||pick.k%3)return;const sg=S[cur].segs,n=pick.i+(pick.k?1:0);if(n<1||n>=sg.length)return;snap();const a=sg[n-1],b=sg[n];
+ sg.splice(n-1,2,[a[0],add(a[0],mul(sub(a[1],a[0]),2)),add(b[3],mul(sub(b[2],b[3]),2)),b[3]]);pick=null;ui()};
+function go(d){if(!total())return;if(d>0&&T>=total())T=0;if(d<0&&T<=0)T=total();dir=d;last=performance.now();cancelAnimationFrame(rid);rid=requestAnimationFrame(tick)}
+function tick(now){if(!dir)return;T+=dir*Math.max(0,now-last)/1000*$('speed').value;last=now;const m=total();
+ if(T>m||T<0){if($('loop').checked)T=dir>0?0:m;else{T=Math.min(m,Math.max(0,T));dir=0}}
+ draw();if(dir)rid=requestAnimationFrame(tick)}
+$('play').onclick=()=>{if(dir>0){dir=0;draw()}else go(1)};
+$('rev').onclick=()=>{if(dir<0){dir=0;draw()}else go(-1)};
+$('stop').onclick=()=>{dir=0;T=total();$('play').textContent='再生';draw()};
+$('seek').oninput=e=>{dir=0;T=e.target.value*total();$('play').textContent='再生';draw()};
+for(const k of ['raw','grid'])$(k).onchange=draw;
+for(const k of ['form','anim'])$(k).onchange=()=>$('out').value=S.length?output(S):'';
+$('copy').onclick=()=>S.length&&copy(output(S));$('one').onclick=()=>S[cur]&&copy(output([S[cur]]));
+$('img').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();addFiles(e.dataTransfer.files)});
+$('iop').onchange=e=>{const l=chosen();if(!l.length)return;snap();l.forEach(m=>m.op=+e.target.value);ui()};
+$('idup').onclick=()=>{const l=chosen();if(!l.length)return;snap();SEL.clear();l.forEach(m=>{const n={...m,id:nid++,x:m.x+.5,y:m.y-.5};I.push(n);SEL.add(n.id);ic=n.id});ui()};
+$('idel').onclick=()=>{const l=chosen();if(!l.length)return;snap();I=I.filter(m=>!l.includes(m));SEL.clear();ic=null;ui()};
+for(const [b,d] of [['iup',1],['idown',-1]])$(b).onclick=()=>{const i=I.indexOf(cim()),j=i+d;if(i<0||j<0||j>=I.length||I[i].lock)return;snap();[I[i],I[j]]=[I[j],I[i]];ui()};
+for(const [b,k] of [['ax','x'],['ay','y']])$(b).onclick=()=>{const m=cim();if(!m)return;snap();chosen().forEach(n=>n[k]=m[k]);ui()};
+$('save').onclick=()=>$('json').value=JSON.stringify({version:2,strokes:S,images:I.map(m=>({...m,src:SRC[m.key]}))});
+$('load').onclick=()=>{try{const data=JSON.parse($('json').value),d=data.strokes,im=data.images||[];if(!im.every(m=>/^data:image\/(png|jpeg|webp);/.test(m.src)&&m.w>0&&m.h>0))throw 0;if(!d.every(s=>Array.isArray(s.segs)&&Array.isArray(s.raw)&&s.dur>0&&s.start>=0&&/^#[0-9a-f]{6}$/i.test(s.color)))throw 0;snap();S=d;cur=S.length-1;I=im.map(({src,...m})=>({...m,id:nid++,key:load(src)}));SEL.clear();ic=null;ui()}catch(e){$('info').textContent='読み込めませんでした。書き出したJSON全体を貼ってください。'}};
+$('stab').onchange=e=>$('noise').value=e.target.value;
+for(const k of ['am','ease'])$(k).onchange=()=>{if(S.length){snap();const n=read();($('solo').checked?[S[cur]]:S).forEach(s=>s&&(s.anim={...n}));ui()}};
+$('end').onchange=e=>{if(!S[cur])return;snap();S[cur].dur=Math.max(.1,e.target.value-S[cur].start);ui()};
+$('all').onclick=()=>{if(!S.length)return;snap();const n=read();S.forEach(s=>s.anim={...n});ui()};
+$('seq').onclick=()=>{if(!S.length)return;snap();S.forEach((s,i)=>s.start=i*Math.max(0,+$('gap').value||0));ui()};
+$('fitT').onclick=()=>{const m=total(),w=+$('whole').value;if(!m||!(w>0))return;snap();S.forEach(s=>{s.start*=w/m;s.dur*=w/m});ui()};
+addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||/INPUT|TEXTAREA/.test(e.target.tagName))return;const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();e.shiftKey?hist(R,U):hist(U,R)}if(k==='y'){e.preventDefault();hist(R,U)}});
+$('a0').onclick=()=>{const c=[cv.clientWidth/2,cv.clientHeight/2];move(c,c,1,0);draw()};
+$('unjoin').onclick=()=>{if(!jp||!S[jp.i]?.j?.[jp.e])return;snap();delete S[jp.i].j[jp.e];jp=null;ui()};
+$('panel').onclick=()=>{const w=document.querySelector('main').classList.toggle('wide');$('panel').textContent=w?'設定を出す':'設定を隠す';draw()};
+for(const [b,d] of [['early',-1],['late',1]])$(b).onclick=()=>{const o=[...S].sort((a,b)=>a.start-b.start),i=o.indexOf(S[cur]),j=i+d;if(i<0||j<0||j>=o.length)return;snap();[o[i],o[j]]=[o[j],o[i]];let t=0;o.forEach(s=>{s.start=t;t+=s.dur});const c=S[cur];S=o;cur=S.indexOf(c);jp=null;ui()};
+addEventListener('resize',draw);setTool('draw');ui();
+</script></body></html>
