@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ベジエ関数アート工房</title>
+<meta name="claude:search" content="手書きの線を3次ベジエ曲線に変換し、制御点を編集してアニメーション再生し、Desmos用の数式を出力する関数アート制作ツール。明るい画面の簡易ベクターエディタ。">
+<style>
+:root{color-scheme:light;--bg:#e9eef4;--panel:#fff;--line:#b7c4d3;--text:#1b2733;--hi:#1766c2;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}
+main{display:grid;gap:8px;padding:8px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 340px}}
+canvas{width:100%;height:68dvh;touch-action:none;background:#fff;border:1px solid var(--line);border-radius:6px;display:block}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+button,select,input{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:4px 10px}
+button[aria-pressed=true]{background:var(--hi);color:#fff;font-weight:700}button:hover{border-color:var(--hi)}
+input[type=range]{flex:1;min-width:100px;padding:0;accent-color:var(--hi)}input[type=number]{width:80px}
+details{background:var(--panel);border-radius:6px;padding:4px 10px;margin-bottom:8px}summary{min-height:36px;line-height:36px;cursor:pointer}
+textarea{width:100%;height:160px;background:#f5f8fb;color:var(--text);font:12px monospace}
+main{gap:4px;padding:4px}section{min-width:0}section .row{margin:3px 0;flex-wrap:nowrap;overflow-x:auto}section .row>*{flex-shrink:0}#seek{flex:1 1 100px}
+@media(min-width:900px){canvas{height:calc(100dvh - 165px);min-height:360px}main{grid-template-columns:minmax(0,1fr) 300px}aside{max-height:100dvh;overflow:auto}}
+main.wide{grid-template-columns:minmax(0,1fr)}main.wide aside{display:none}main.wide canvas{height:calc(100dvh - 165px);min-height:240px}
+</style></head><body><main>
+<section>
+<div class="row" id="tools"><button id="panel">設定を隠す</button><button data-t="join">端点接続</button><button data-t="draw">描く</button><button data-t="edit">編集</button><button data-t="split">点を追加</button><button data-t="pan">移動</button><button data-t="rub">部分消しゴム</button><button data-t="erase">線消しゴム</button><button data-t="img">下絵</button>
+<button id="undo">元に戻す</button><button id="redo">やり直す</button></div>
+<div class="row">傾き<span id="angle">0°</span><button id="a0">0°に戻す</button><select id="asnap" aria-label="角度スナップ"><option value="0">スナップなし</option><option value="15">15°</option><option value="45">45°</option><option value="90">90°</option></select></div><canvas id="cv"></canvas>
+<div class="row"><button id="play">再生</button><button id="rev">逆再生</button><button id="stop">停止</button><input id="seek" type="range" min="0" max="1" step="0.001" value="1" aria-label="タイムライン"><span id="time"></span></div>
+<div class="row">速度<select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select><label><input type="checkbox" id="loop"> ループ</label><label><input type="checkbox" id="raw" checked> 手書き線</label><label><input type="checkbox" id="grid" checked> グリッドと軸</label></div>
+</section>
+<aside><details open id="jbox"><summary>端点接続</summary><div class="row">位置<select id="jm"><option value="a">1点目を基準</option><option value="b">2点目を基準</option><option value="m">中間</option></select><button id="unjoin">選んだ端点の接続を解除</button></div><div id="jinfo">「端点接続」で端点を2つ順にタップします。</div></details>
+<details><summary>線と変換</summary>
+<div class="row">消しゴムの大きさ<input type="range" id="rsize" min="4" max="50" value="14"></div>
+<div class="row">色<input type="color" id="color" value="#1b2733">太さ<input type="range" id="width" min="1" max="10" value="3"></div>
+<div class="row">許容誤差<input type="range" id="tol" min="1" max="15" value="4"></div>
+<div class="row">手ブレ補正<select id="stab"><option value="0">OFF</option><option value="3" selected>弱</option><option value="6">中</option><option value="11">強</option><option value="20">最大</option></select><input type="range" id="noise" aria-label="補正の数値" min="0" max="20" value="3"></div>
+<div class="row">角とみなす角度<input type="range" id="corner" min="30" max="150" value="70"></div>
+<div class="row"><button id="refit">選択した線を再変換</button></div>
+<div id="info">線を描くと自動で変換します。</div></details>
+<details><summary>選択中の線</summary>
+<div class="row"><select id="sel" aria-label="線を選ぶ"></select><button id="del">線を削除</button><button id="early">順番を前へ</button><button id="late">順番を後へ</button><button id="clear">全消去</button></div>
+<div class="row">開始(秒)<input type="number" id="start" step="0.1" min="0">長さ(秒)<input type="number" id="dur" step="0.1" min="0.1"></div>
+<div class="row">接続<select id="cont"><option value="g1">G1（向きをそろえる）</option><option value="c1">C1（向きと長さ）</option><option value="g0">G0（角を許す）</option></select><button id="delpt">選択した点を削除</button></div></details>
+<details><summary>アニメーション</summary>
+<div class="row">方式<select id="am"><option value="draw">その場で描く</option><option value="follow">曲線追従描画</option><option value="all">一括表示</option><option value="ref">参考作品式</option></select><select id="ease"><option value="lin">等速</option><option value="out">減速</option><option value="in">加速</option><option value="io">加速して減速</option></select></div>
+<div class="row">到着(秒)<input type="number" id="end" step="0.1"><button id="all">方式を全線に適用</button><label><input type="checkbox" id="solo"> 選んだ線だけ変更</label></div>
+<div class="row">間隔(秒)<input type="number" id="gap" value="0.2" step="0.05" min="0"><button id="seq">順番に到着</button>全体(秒)<input type="number" id="whole" min="0.5" step="0.5"><button id="fitT">合わせる</button></div>
+</details>
+<details><summary>下絵（「下絵」ツールで操作）</summary>
+<div class="row"><input type="file" id="img" multiple accept="image/png,image/jpeg,image/webp" aria-label="下絵を読み込む"></div><div id="list"></div>
+<div class="row">透明度<input type="range" id="iop" min="0" max="1" step="0.05"><label><input type="checkbox" id="keep" checked> 縦横比を維持</label></div>
+<div class="row"><button id="idup">複製</button><button id="idel">削除</button><button id="iup">前面へ</button><button id="idown">背面へ</button><button id="ax">左右中央をそろえる</button><button id="ay">上下中央をそろえる</button></div></details>
+<details><summary>Desmos出力</summary>
+<div class="row"><select id="form"><option value="b">ベジエ形</option><option value="e">展開形</option></select><label><input type="checkbox" id="anim" checked> アニメーション付き</label></div>
+<textarea id="out" readonly></textarea><div class="row"><button id="copy">全部コピー</button><button id="one">選択した線だけコピー</button><span id="msg"></span></div></details>
+<details><summary>保存</summary>
+<textarea id="json" placeholder="プロジェクトのJSON"></textarea><div class="row"><button id="save">JSONを書き出す</button><button id="load">JSONを読み込む</button></div></details>
+</aside></main>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d');
+let S=[],cur=-1,tool='draw',U=[],R=[],view={s:40,x:0,y:0,a:0},raw=null,pick=null,bg=null,T=0,dir=0,last=0,rid=0;
+/* ---- 数学 ---- */
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1]],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],mul=(a,k)=>[a[0]*k,a[1]*k],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],len=a=>Math.hypot(a[0],a[1]),unit=a=>mul(a,1/(len(a)||1)),mix=(a,b,t)=>add(a,mul(sub(b,a),t));
+const bez=(c,t)=>{const u=1-t;return [0,1].map(i=>u*u*u*c[0][i]+3*u*u*t*c[1][i]+3*u*t*t*c[2][i]+t*t*t*c[3][i])};
+function split(c,t){const a=mix(c[0],c[1],t),b=mix(c[1],c[2],t),d=mix(c[2],c[3],t),e=mix(a,b,t),f=mix(b,d,t),m=mix(e,f,t);return [[c[0],a,e,m],[m,f,d,c[3]]]}
+/* Schneider法：弧長パラメータ→最小二乗→ニュートン法→分割 */
+function fit(d,t1,t2,tol,out){
+ const first=d[0],end=d[d.length-1],dist=len(sub(end,first))/3;
+ const heur=()=>[first,add(first,mul(t1,dist)),add(end,mul(t2,dist)),end];
+ if(d.length<3){out.push(heur());return}
+ let u=[0];for(let i=1;i<d.length;i++)u[i]=u[i-1]+len(sub(d[i],d[i-1]));u=u.map(x=>x/u[u.length-1]);
+ let split_=d.length>>1;
+ for(let it=0;it<12;it++){
+  let a=0,b=0,c=0,x=0,y=0;
+  d.forEach((p,i)=>{const t=u[i],v=1-t,A=mul(t1,3*v*v*t),B=mul(t2,3*v*t*t),r=sub(p,bez([first,first,end,end],t));a+=dot(A,A);b+=dot(A,B);c+=dot(B,B);x+=dot(A,r);y+=dot(B,r)});
+  const det=a*c-b*b;let l=(x*c-y*b)/det,m=(a*y-b*x)/det,curve;
+  if(!(l>1e-6&&m>1e-6&&l<dist*9&&m<dist*9))curve=heur();else curve=[first,add(first,mul(t1,l)),add(end,mul(t2,m)),end];
+  let max=0;d.forEach((p,i)=>{const e=len(sub(bez(curve,u[i]),p));if(e>max){max=e;split_=i}});
+  if(max<=tol){out.push(curve);return}
+  u=u.map((t,i)=>{const v=1-t,Q=sub(bez(curve,t),d[i]),
+   D=[0,1].map(k=>3*v*v*(curve[1][k]-curve[0][k])+6*v*t*(curve[2][k]-curve[1][k])+3*t*t*(curve[3][k]-curve[2][k])),
+   E=[0,1].map(k=>6*v*(curve[2][k]-2*curve[1][k]+curve[0][k])+6*t*(curve[3][k]-2*curve[2][k]+curve[1][k])),
+   den=dot(D,D)+dot(Q,E);return den?Math.min(1,Math.max(0,t-dot(Q,D)/den)):t});
+ }
+ const i=Math.max(1,Math.min(d.length-2,split_)),tc=unit(sub(d[i-1],d[i+1]));
+ fit(d.slice(0,i+1),t1,tc,tol,out);fit(d.slice(i),mul(tc,-1),t2,tol,out);
+}
+function convert(st){
+ let p=st.raw.filter((q,i,a)=>!i||len(sub(q,a[i-1]))>0);
+ if(p.length<2)return false;
+ const cuts=[0],w=8/view.s,lim=$('corner').value*Math.PI/180;
+ for(let i=1;i<p.length-1;i++){let a=i,b=i;while(a>0&&len(sub(p[i],p[a]))<w)a--;while(b<p.length-1&&len(sub(p[b],p[i]))<w)b++;
+  const x=unit(sub(p[i],p[a])),y=unit(sub(p[b],p[i]));
+  if(Math.acos(Math.max(-1,Math.min(1,dot(x,y))))>lim&&len(sub(p[i],p[cuts[cuts.length-1]]))>w*2)cuts.push(i)}
+ cuts.push(p.length-1);st.segs=[];
+ for(let k=0;k<+$('noise').value;k++)p=p.map((q,i)=>!cuts.includes(i)?mul(add(add(p[i-1],mul(q,2)),p[i+1]),.25):q);
+
+ for(let k=1;k<cuts.length;k++){const d=p.slice(cuts[k-1],cuts[k]+1),n=d.length-1,j=Math.min(3,n);
+  fit(d,unit(sub(d[j],d[0])),unit(sub(d[n-j],d[n])),$('tol').value/view.s,st.segs)}
+ const pts=st.segs.flatMap(c=>Array.from({length:101},(_,i)=>bez(c,i/100)));
+ const es=st.raw.map(q=>Math.min(...pts.map(r=>len(sub(q,r)))));
+ $('info').textContent=`曲線 ${st.segs.length}本。最大誤差 ${Math.max(...es).toFixed(3)}、平均二乗誤差(RMS) ${Math.sqrt(es.reduce((s,e)=>s+e*e,0)/es.length).toFixed(3)}（座標の単位）`;
+ return true;
+}
+/* ---- 下絵 ---- */
+let I=[],ic=null,nid=1;const SRC={},EL={},SEL=new Set();
+const rot=(p,a)=>[p[0]*Math.cos(a)-p[1]*Math.sin(a),p[0]*Math.sin(a)+p[1]*Math.cos(a)];
+const H=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
+const toW=(m,l)=>add([m.x,m.y],rot(l,m.r)),toL=(m,w)=>rot(sub(w,[m.x,m.y]),-m.r);
+const hpts=m=>[...H.map(h=>toW(m,[h[0]*m.w/2,h[1]*m.h/2])),toW(m,[0,m.h/2+34/view.s])];
+const cim=()=>I.find(m=>m.id===ic),chosen=()=>I.filter(m=>SEL.has(m.id)&&!m.lock);
+function load(src){const k='k'+nid++;SRC[k]=src;EL[k]=new Image();EL[k].onload=()=>draw();EL[k].src=src;return k}
+function addFiles(fs){[...fs].filter(f=>/^image\/(png|jpeg|webp)$/.test(f.type)).forEach(file=>{const rd=new FileReader();rd.onload=()=>{const k=load(rd.result),el=EL[k];el.onload=()=>{snap();const m={id:nid++,key:k,name:file.name,x:0,y:0,w:8,h:8*el.height/el.width,r:0,op:.5,vis:true,lock:false};I.push(m);ic=m.id;SEL.clear();SEL.add(ic);setTool('img');ui()}};rd.readAsDataURL(file)})}
+function drawImages(){I.forEach(m=>{if(!m.vis||!EL[m.key])return;g.save();g.translate(...scr([m.x,m.y]));g.rotate(-m.r-view.a);g.globalAlpha=m.op;g.drawImage(EL[m.key],-m.w*view.s/2,-m.h*view.s/2,m.w*view.s,m.h*view.s);g.restore()})}
+function drawFrames(){if(tool!=='img')return;I.forEach(m=>{if(!m.vis||!SEL.has(m.id))return;const q=hpts(m);path([q[0],q[2],q[4],q[6],q[0]],m.lock?'#8fa3b8':'#1766c2',2);
+ if(m.id===ic&&!m.lock){path([q[5],q[8]],'#1766c2',1);q.forEach(v=>{g.fillStyle='#1766c2';g.beginPath();g.arc(...scr(v),7,0,7);g.fill()})}})}
+function imgDown(p){const w=world(p),m=cim();
+ if(m&&m.vis&&!m.lock&&SEL.has(m.id)){const n=hpts(m).findIndex(v=>len(sub(scr(v),p))<22);if(n>=0){snap();drag={h:n,o:{...m},w};return}}
+ const hit=[...I].reverse().find(m=>{const l=toL(m,w);return m.vis&&!m.lock&&Math.abs(l[0])<=m.w/2&&Math.abs(l[1])<=m.h/2});
+ if(!hit)return;if(!SEL.has(hit.id)){SEL.clear();SEL.add(hit.id)}ic=hit.id;snap();drag={mv:w};ui()}
+function imgMove(w){
+ if(drag.mv){const d=sub(w,drag.mv);chosen().forEach(m=>{m.x+=d[0];m.y+=d[1]});drag.mv=w;return}
+ const m=cim(),o=drag.o;if(drag.h===8){const a=sub(w,[o.x,o.y]),b=sub(drag.w,[o.x,o.y]);m.r=o.r+Math.atan2(a[1],a[0])-Math.atan2(b[1],b[0]);return}
+ const [hx,hy]=H[drag.h],l=toL(o,w),ax=-hx*o.w/2,ay=-hy*o.h/2;let W=hx?Math.max(.2,hx*(l[0]-ax)):o.w,h=hy?Math.max(.2,hy*(l[1]-ay)):o.h;
+ if($('keep').checked){const k=hx&&hy?Math.max(W/o.w,h/o.h):hx?W/o.w:h/o.h;W=o.w*k;h=o.h*k}
+ const c=toW(o,[ax+hx*W/2,ay+hy*h/2]);Object.assign(m,{x:c[0],y:c[1],w:W,h:h})}
+function listUI(){const box=$('list');box.textContent='';[...I].reverse().forEach(m=>{const row=document.createElement('div');row.className='row';
+ const el=(tag,props)=>row.appendChild(Object.assign(document.createElement(tag),props));
+ el('input',{type:'checkbox',checked:SEL.has(m.id),title:'選択',onchange:e=>{e.target.checked?(SEL.add(m.id),ic=m.id):SEL.delete(m.id);if(!SEL.has(ic))ic=[...SEL][0];setTool('img');ui()}});
+ el('input',{value:m.name,style:'flex:1;min-width:80px',onchange:e=>{snap();m.name=e.target.value;ui()}});
+ el('button',{textContent:m.vis?'表示中':'非表示',onclick:()=>{snap();m.vis=!m.vis;ui()}});
+ el('button',{textContent:m.lock?'ロック中':'ロック',onclick:()=>{snap();m.lock=!m.lock;ui()}});box.appendChild(row)});
+ const m=cim();if(m)$('iop').value=m.op}
+function erase(p){const n=S.length;S=S.filter(s=>!s.segs.some(c=>Array.from({length:51},(_,j)=>bez(c,j/50)).some(q=>len(sub(scr(q),p))<16)));if(S.length!==n){cur=S.length-1;pick=null}}
+/* ---- 端点接続 ---- */
+let jp=null,hov=null;
+const endP=(s,e)=>e?s.segs[s.segs.length-1][3]:s.segs[0][0];
+function setEnd(s,e,p){const c=e?s.segs[s.segs.length-1]:s.segs[0],k=e?3:0,h=e?2:1,d=sub(p,c[k]);c[k]=[p[0],p[1]];c[h]=add(c[h],d)}
+const ends=()=>S.flatMap((s,i)=>[0,1].map(e=>({i,e,s,g:(s.j||{})[e],p:endP(s,e)})));
+const near=p=>ends().map(x=>({...x,d:len(sub(scr(x.p),p))})).filter(x=>x.d<28).sort((a,b)=>a.d-b.d)[0];
+function connect(a,b,mode){const A=S[a.i],B=S[b.i],pa=endP(A,a.e),pb=endP(B,b.e),t=mode==='a'?pa:mode==='b'?pb:mix(pa,pb,.5),old=[(A.j||{})[a.e],(B.j||{})[b.e]].filter(Boolean),id=old[0]||'j'+Date.now()+Math.random();
+ const members=ends().filter(x=>(x.i===a.i&&x.e===a.e)||(x.i===b.i&&x.e===b.e)||old.includes(x.g));members.forEach(x=>{x.s.j={...x.s.j,[x.e]:id};setEnd(x.s,x.e,t)})}
+function syncFrom(src){[0,1].forEach(e=>{const id=(src.j||{})[e];if(id)ends().forEach(x=>{if(x.g===id&&!(x.s===src&&x.e===e))setEnd(x.s,x.e,endP(src,e))})})}
+function joinDown(p){const n=near(p);if(!n){jp=null;return}if(!jp||!S[jp.i]||(jp.i===n.i&&jp.e===n.e)){jp={i:n.i,e:n.e};$('jinfo').textContent='1点目を選びました。2点目をタップしてください。';return}
+ snap();connect(jp,n,$('jm').value);jp=null;$('jinfo').textContent='接続しました。'}
+function drawJoin(){const all=ends(),count={};all.forEach(x=>x.g&&(count[x.g]=(count[x.g]||0)+1));all.forEach(x=>{const linked=count[x.g]>1,sel=jp&&jp.i===x.i&&jp.e===x.e,hot=hov&&hov.i===x.i&&hov.e===x.e;
+ if(tool!=='join'&&!(linked&&tool==='edit'))return;const q=scr(x.p);g.beginPath();g.arc(...q,sel||hot?13:8,0,7);g.lineWidth=3;g.strokeStyle=linked?'#16853b':'#e8590c';g.fillStyle=sel?'#e8590c':linked?'#16853b55':'#ffffffaa';g.fill();g.stroke()})}
+/* ---- 部分消しゴム：なぞった範囲で曲線を切り分ける ---- */
+function rub(p0,p1){const R=+$('rsize').value,d=sub(p1,p0),L=dot(d,d);
+ const hit=q=>{const v=scr(q),k=L?Math.max(0,Math.min(1,dot(sub(v,p0),d)/L)):0;return len(sub(v,add(p0,mul(d,k))))<R};
+ const cut=(c,a,b)=>{const x=b<1?split(c,b)[0]:c;return a>0?split(x,a/b)[1]:x};
+ const sel=S[cur];let changed=false;
+ S=S.flatMap(s=>{const runs=[];let run=null,erased=false;
+  s.segs.forEach((c,i)=>{const n=100,h=Array.from({length:n+1},(_,j)=>hit(bez(c,j/n)));
+   const edge=j=>{let a=(j-1)/n,b=j/n;for(let k=0;k<10;k++){const m=(a+b)/2;hit(bez(c,m))===h[j-1]?a=m:b=m}return (a+b)/2};
+   let from=h[0]?null:0;if(h[0]){run=null;erased=true}
+   const keep=(a,b)=>{if(b-a<1e-3)return;if(!run){run={segs:[],head:i===0&&a===0,tail:false};runs.push(run)}run.segs.push(cut(c,a,b));run.tail=i===s.segs.length-1&&b===1};
+   for(let j=1;j<=n;j++)if(h[j]!==h[j-1]){const t=edge(j);if(h[j]){keep(from,t);from=null;run=null;erased=true}else from=t}
+   if(from!==null)keep(from,1)});
+  if(!erased)return [s];changed=true;
+  return runs.map(q=>{const j={};if(q.head&&s.j?.[0])j[0]=s.j[0];if(q.tail&&s.j?.[1])j[1]=s.j[1];
+   return {...s,segs:q.segs,j,raw:q.segs.flatMap(c=>Array.from({length:25},(_,k)=>bez(c,k/24)))}})});
+ if(changed){cur=S.indexOf(sel);if(cur<0)cur=S.length-1;pick=null;jp=null}}
+/* ---- 状態と描画 ---- */
+const A=s=>s.anim||{m:'draw',ang:180,dist:20,ease:'lin'};
+const read=()=>({m:$('am').value,ease:$('ease').value});
+const K=(u,e)=>e==='lin'?1-u:e==='in'?1-u*u*u:e==='io'?1-u*u*(3-2*u):(1-u)**3;
+const pack=()=>JSON.stringify({S,I}),unpack=t=>{({S,I}=JSON.parse(t));cur=Math.min(cur,S.length-1);if(cur<0)cur=S.length-1;pick=null};
+const snap=()=>{U.push(pack());if(U.length>50)U.shift();R=[]};
+function hist(a,b){if(!a.length)return;b.push(pack());unpack(a.pop());ui()}
+const total=()=>Math.max(0,...S.map(s=>s.start+s.dur));
+const scr=p=>{const q=rot(p,view.a);return [cv.clientWidth/2+view.x+q[0]*view.s,cv.clientHeight/2+view.y-q[1]*view.s]};
+const world=p=>rot([(p[0]-cv.clientWidth/2-view.x)/view.s,(cv.clientHeight/2+view.y-p[1])/view.s],-view.a);
+function move(from,to,k,ang){const w=world(from);view.s=Math.min(600,Math.max(8,view.s*k));view.a=ang;const q=scr(w);view.x+=to[0]-q[0];view.y+=to[1]-q[1];$('angle').textContent=Math.round(view.a*180/Math.PI)+'°'}
+/* 弧長：割合p→tを3次式で近似（画面とDesmosで同じ式を使う） */
+function arc(c){const n=60,L=[0];for(let i=1;i<=n;i++)L[i]=L[i-1]+len(sub(bez(c,i/n),bez(c,(i-1)/n)));let a=0,b=0,d=0,x=0,y=0;
+ L.forEach((l,i)=>{const q=l/(L[n]||1),A=3*(1-q)**2*q,B=3*(1-q)*q*q,z=i/n-q**3;a+=A*A;b+=A*B;d+=B*B;x+=A*z;y+=B*z});const det=a*d-b*b;
+ return {L:L[n],u:det?(x*d-y*b)/det:1/3,v:det?(a*y-b*x)/det:2/3}}
+const hf=(p,u,v)=>Math.min(1,Math.max(0,3*(1-p)**2*p*u+3*(1-p)*p*p*v+p**3));
+function compact(){let end=0,shift=0;[...S].sort((a,b)=>a.start-b.start).forEach(s=>{const st=s.start-shift;if(st>end){shift+=st-end}s.start-=shift;end=Math.max(end,s.start+s.dur)});if(S.some(s=>A(s).m==='ref'))S.forEach(s=>s.start+=.5)}
+function path(pts,col,w){g.strokeStyle=col;g.lineWidth=w;g.lineCap=g.lineJoin='round';g.beginPath();pts.forEach((p,i)=>{const q=scr(p);i?g.lineTo(...q):g.moveTo(...q)});g.stroke()}
+function draw(){
+ const r=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+ if(cv.width!==Math.round(W*r)){cv.width=Math.round(W*r)}if(cv.height!==Math.round(H*r)){cv.height=Math.round(H*r)}
+ g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,W,H);
+ drawImages();
+ if($('grid').checked){const C=[[0,0],[W,0],[0,H],[W,H]].map(world),a=[0,1].map(i=>Math.min(...C.map(c=>c[i]))),b=[0,1].map(i=>Math.max(...C.map(c=>c[i])));
+  for(let x=Math.ceil(a[0]);x<=b[0];x++)path([[x,a[1]],[x,b[1]]],x?'#e3e9f0':'#8fa3b8',1);
+  for(let y=Math.ceil(a[1]);y<=b[1];y++)path([[a[0],y],[b[0],y]],y?'#e3e9f0':'#8fa3b8',1)}
+ S.forEach(s=>{const a=A(s),u=Math.min(1,Math.max(0,(T-s.start)/s.dur)),k=u*s.segs.length;
+  if($('raw').checked&&!dir&&T>=total())path(s.raw,'#8899aa66',1);
+  const line=(c,from,to)=>path(Array.from({length:33},(_,j)=>bez(c,from+(to-from)*j/32)),s.color,s.width);
+  if(a.m==='all'){s.segs.forEach(c=>line(c,0,1));return}
+  if(a.m==='ref'){if(T>s.start){const q=K(u,a.ease);s.segs.forEach(c=>line(c,-3*q,1-3*q))}return}
+  if(a.m==='follow'||a.m==='fly'){const R=s.segs.map(arc);let m=(1-K(u,a.ease))*R.reduce((t,x)=>t+x.L,0);s.segs.forEach((c,i)=>{const q=Math.min(1,m/R[i].L);if(q>0)line(c,0,hf(q,R[i].u,R[i].v));m-=R[i].L});return}
+  s.segs.forEach((c,i)=>{const e=Math.min(1,k-i);if(e>0)path(Array.from({length:33},(_,j)=>bez(c,e*j/32)),s.color,s.width)})});
+ if((tool==='edit'||tool==='split')&&S[cur])S[cur].segs.forEach(c=>{path([c[0],c[1]],'#e8590c',1);path([c[2],c[3]],'#e8590c',1);
+  c.f
